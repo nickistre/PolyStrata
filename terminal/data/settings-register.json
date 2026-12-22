@@ -43125,6 +43125,52 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_POLY_CONV_EXIT_SAVE_MS",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/poly/conversations.hpp",
+     "line": 4537,
+     "backend": "cuda-hip",
+     "fn": "env_i64"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [
+    {
+     "file": "engine/src/poly/conversations_test.cpp",
+     "line": 964
+    },
+    {
+     "file": "engine/src/poly/conversations_test.cpp",
+     "line": 976
+    },
+    {
+     "file": "engine/src/poly/conversations_test.cpp",
+     "line": 996
+    }
+   ],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "first_commit": "db4c17c9e6",
+   "first_date": "2026-12-09",
+   "since": null,
+   "last_commit": "fdbcff6a64",
+   "last_date": "2026-12-09",
+   "status": "opt-in",
+   "owner": "poly",
+   "note": "Time in ms to save every conversation to the disk tier when the engine ends (same as --conversation-cache-exit-save-ms; default 15000 with a disk dir, 0 = off; engine/src/poly/conversations.hpp)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_POLY_CONV_PREFAULT_MIB",
    "backends": [
     "cuda-hip"

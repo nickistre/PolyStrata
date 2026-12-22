@@ -247,6 +247,7 @@ struct CacheOptions {
     int64_t disk_mib = 0;                              ///< on-disk budget in MiB (0: 16384 when disk_dir is set)
     int64_t disk_queue_mib = 4096;                     ///< max RAM in MiB held by in-flight async disk writes
     int64_t disk_min_tokens = 1024;                    ///< minimum tokens before parking to disk
+    int64_t exit_save_ms = 15000;                      ///< time to save every conversation when the engine ends; 0: off
     int64_t prefault_mib = 0;                          ///< opt-in prefaulted host buffer pool in MiB (#1933; 0: off)
     uint64_t disk_identity = 0;                        ///< optional explicit model/KV fingerprint (0: auto-derived)
     uint64_t disk_space_floor_bytes = 4ull << 30;      ///< free space floor kept on disk volume (default 4 GiB)
@@ -2679,6 +2680,9 @@ public:
         }
         return out;
     }
+
+    /// How long the engine may take to save its conversations when it ends; 0: it does not.
+    int64_t exit_save_ms() const { return o_.exit_save_ms; }
 
     /// Persist a completed, idle `--batch` sequence currently bound on `e_` (e.g. sequence `b + 1`)
     /// directly to the active disk tier(s) without mutating `cur_` or VRAM state.
@@ -5882,6 +5886,7 @@ private:
                 if (o_.disk_min_tokens == 1024) env_i64("STRATA_POLY_CONV_DISK_MIN_TOKENS", o_.disk_min_tokens);
             }
             if (o_.prefault_mib == 0) env_i64("STRATA_POLY_CONV_PREFAULT_MIB", o_.prefault_mib);
+            if (o_.exit_save_ms == 15000) env_i64("STRATA_POLY_CONV_EXIT_SAVE_MS", o_.exit_save_ms);
         }
         if (o_.disk_dir.empty()) return;
 

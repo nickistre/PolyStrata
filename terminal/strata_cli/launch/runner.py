@@ -530,7 +530,8 @@ WEB_SETTINGS_KEYS = ("reasoning_budget_tokens", "fit_max_tokens", "anthropic_thi
                      "drop_oldest", "truncate_middle", "preserve_thinking", "switch_on_request",
                      "trace_events", "thinking_max_codeblocks", "script_filter",
                      "conversation_cache_disk_mib", "conversation_cache_disk_queue_mib",
-                     "conversation_cache_disk_min_tokens", "conversation_cache_prefault_mib")
+                     "conversation_cache_disk_min_tokens", "conversation_cache_prefault_mib",
+                     "conversation_cache_exit_save_ms")
 WEB_SAMPLING_KEYS = ("temperature", "top_p", "top_k", "min_p")     # the editable keys of the "sampling" block
 
 #: Advanced-table options (--set, a preset's extra table) that the server reads from the run config, not from the

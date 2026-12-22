@@ -189,6 +189,29 @@ class DiskCacheEnvAndConfigTests(unittest.TestCase):
         self.assertEqual(cenv["STRATA_POLY_CONV_DISK_DIR"], "/nvme/poly-cache")
         self.assertEqual(cenv["STRATA_POLY_CONV_PREFAULT_MIB"], "256")
 
+    def test_exit_save_time_is_passed_on_and_waited_for(self):
+        from unittest import mock
+
+        from serve import server as S
+        disk = {"conversation_cache_disk_dir": "/nvme/poly-cache"}
+        env = child_env({**disk, "conversation_cache_exit_save_ms": 25000})
+        self.assertEqual(env["STRATA_POLY_CONV_EXIT_SAVE_MS"], "25000")
+        self.assertEqual(S.exit_save_s(env, []), 25.0)
+        self.assertEqual(S.exit_save_s({"STRATA_POLY_CONV_DISK_DIR": "/d"}, []), 15.0)          # the engine's default
+        self.assertEqual(S.exit_save_s({}, ["--conversation-cache-dir", "/d"]), 15.0)
+        self.assertEqual(S.exit_save_s({}, ["--conversation-cache-disk-dir", "/d",
+                                            "--conversation-cache-exit-save-ms", "0"]), 0.0)
+        self.assertEqual(S.exit_save_s({}, ["--batch", "2"]), 0.0)                              # no disk tier: as before
+        for extra, want in (({"STRATA_POLY_CONV_DISK_DIR": "/d"}, S.ENGINE_QUIT_WAIT_S + 15.0),
+                            ({}, S.ENGINE_QUIT_WAIT_S)):
+            eng = S.StrataEngine("missing-executable", [], env=extra, lazy=True)
+            eng.proc = mock.Mock(returncode=0)
+            eng.proc.poll.side_effect = [None, 0]
+            proc = eng.proc
+            eng.close()
+            proc.stdin.write.assert_called_once_with("STOP\nQUIT\n")
+            proc.wait.assert_called_once_with(timeout=want)
+
     def test_disk_config_rejects_negative_and_bool(self):
         for bad in (-1, True, "123"):
             with self.assertRaises(ValueError):
