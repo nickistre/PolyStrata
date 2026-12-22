@@ -4373,6 +4373,62 @@ static void flush_to_disk_store_and_bound_batch_slot_cases() {
     fs::remove_all(tmp, ec);
 }
 
+// A flush writes the newest conversation first; the LRU order must stay by last use, now and after a restart.
+static void flush_keeps_lru_order() {
+    namespace fs = std::filesystem;
+    const fs::path tmp = unique_test_temp_dir("poly_flush_lru_order");
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp, ec);
+    CacheOptions o;
+    o.park_slots = 4;
+    o.park_mib = 32;
+    o.park_min = 4;
+    o.checkpoints = 6;
+    o.every = 64;
+    o.disk_dir = tmp.string();
+    o.disk_mib = 64;
+    o.disk_min_tokens = 4;
+    o.disk_space_floor_bytes = 0;
+    o.disk_identity = 0x4c52554f52444552ull;
+    o.read_disk_env = false;
+    std::vector<std::vector<int32_t>> convs;   // oldest first
+    for (int c = 0; c < 3; ++c) {
+        std::vector<int32_t> ids(300);
+        for (size_t i = 0; i < ids.size(); ++i) ids[i] = 1000 + 1000 * c + (int32_t) i;
+        convs.push_back(std::move(ids));
+    }
+    {
+        Fake e;
+        Conversations<Fake> kept(e, o);
+        for (std::vector<int32_t>& ids : convs) {
+            const int64_t n = (int64_t) ids.size();
+            for (int64_t i = kept.resume(ids); i < n; ++i) {
+                kept.before(i, i + 1 == n);
+                e.eval(&ids[(size_t) i], 1);
+                kept.read(&ids[(size_t) i], 1);
+            }
+            kept.prompt_was(n);
+        }
+        check(kept.flush_to_disk(5000).flushed == 3, "lru order: all three conversations are flushed");
+    }
+    uint64_t bytes = 0;
+    for (const auto& f : fs::directory_iterator(tmp)) bytes += f.file_size();
+    strata::poly::DiskStoreOptions so;
+    so.dir = o.disk_dir;
+    so.identity = o.disk_identity;
+    so.space_floor_bytes = 0;
+    so.budget_bytes = bytes - 1;   // room for two of the three
+    strata::poly::DiskConversationStore store;
+    std::string err;
+    check(store.open(so, err), "lru order: the store opens again");
+    const auto kept_far = [&](const std::vector<int32_t>& ids) { return store.best(ids.data(), ids.size()).tokens > 200; };
+    check(!kept_far(convs[0]), "lru order: the oldest conversation is the one evicted");
+    check(kept_far(convs[1]) && kept_far(convs[2]), "lru order: the two used last are kept");
+    store.close();
+    fs::remove_all(tmp, ec);
+}
+
 static void flush_to_disk_store_review_regressions() {
     namespace fs = std::filesystem;
     struct PosFake : Fake {
@@ -15953,6 +16009,7 @@ int main() {
     disk_ram_eviction_and_reopen();
     disk_env_vars_and_prefault();
     flush_to_disk_store_and_bound_batch_slot_cases();
+    flush_keeps_lru_order();
     flush_to_disk_store_review_regressions();
 #endif
     park_skipped_when_rows_cannot_be_saved();

@@ -6775,6 +6775,7 @@ int serve(Session& ss) {
 #if STRATA_POLY_HAVE_DISK_STORE
             if (ss.kept.disk_enabled()) {
                 if (!ss.kept.flush_disk_for(std::chrono::milliseconds(remaining_ms()))) timed_out = true;
+                ss.kept.rank_flushed();
             }
 #endif
             if (evict_ram) {

@@ -2626,6 +2626,7 @@ public:
 #if STRATA_POLY_HAVE_DISK_STORE
                         if (has_disk_store && n >= disk_min) {
                             ok = flush_bound_to_disk_store_locked(s.seq, s.prompt, &s) || ok;
+                            note_flushed_locked(s.seq, &s);
                         }
 #endif
                         if (ok) ++out.flushed;
@@ -2656,6 +2657,7 @@ public:
 #if STRATA_POLY_HAVE_DISK_STORE
                 if (has_disk_store && n >= disk_min) {
                     ok = flush_parked_to_disk_store_locked(idx) || ok;
+                    note_flushed_locked(slots_[idx].seq, &slots_[idx]);
                 }
 #endif
                 if (ok) ++out.flushed;
@@ -2670,6 +2672,7 @@ public:
             } else {
                 drain_disk->flush();
             }
+            rank_flushed();
         }
 #endif
         if (evict_ram && drain_disk_tier) {
@@ -2764,6 +2767,7 @@ public:
 #if STRATA_POLY_HAVE_DISK_STORE
         if (has_disk_store && end >= std::max<int64_t>(o_.disk_min_tokens, 1)) {
             any_ok = flush_bound_to_disk_store_locked(tokens, end, /*opt_slot=*/nullptr) || any_ok;
+            note_flushed_locked(tokens, nullptr);
         }
 #endif
         return any_ok;
@@ -2797,6 +2801,13 @@ public:
             d = disk_.get();
         }
         return (!d || !d->enabled()) ? true : d->flush_for(timeout);
+    }
+    /// A flush writes the most recently used conversation first, which would leave it the oldest file and the first
+    /// one evicted. Call this after the flush's writes are done: it puts the LRU order back.
+    void rank_flushed() {
+        std::lock_guard<std::recursive_mutex> lk(m_);
+        if (disk_ && disk_->enabled() && !flush_order_.empty()) disk_->rank_recent(flush_order_);
+        flush_order_.clear();
     }
     DiskConversationStore* disk_store() { return disk_.get(); }
     PrefaultPool* prefault_pool() { return prefault_.get(); }
@@ -6492,6 +6503,18 @@ private:
         return false;
     }
 
+    // Remember a flushed conversation for rank_flushed(): under all its tokens, or cut at its last checkpoint.
+    void note_flushed_locked(const std::vector<int32_t>& seq, const Slot* s) {
+        const int64_t ends[2] = {(int64_t) seq.size(), s && !s->marks.empty() ? s->marks.back().pos : 0};
+        for (const int64_t end : ends) {
+            if (end <= 0 || end > (int64_t) seq.size()) continue;
+            const std::vector<int32_t> cut_seq(seq.begin(), seq.begin() + (std::ptrdiff_t) end);
+            if (!disk_->holds(cut_seq)) continue;
+            flush_order_.push_back(disk_prefix_key(cut_seq.data(), cut_seq.size(), disk_->identity()));
+            return;
+        }
+    }
+
     bool flush_parked_to_disk_store_locked(size_t idx) {
         if (idx >= slots_.size()) return false;
         return flush_ram_slot_to_disk_store_locked(slots_[idx], idx);
@@ -6910,6 +6933,7 @@ private:
     bool cur_parked_for_switch_ = false;      // true during enter()'s post-park load_rows() window
     bool defer_auto_erase_ = false;           // true while resume() holds auto_prefixes_ refs/indices across engine calls
     bool deferred_auto_prune_ = false;        // true when Stage 3 cleared RAM-only auto_prefixes_ entries in place
+    std::vector<uint64_t> flush_order_;       // conversations of the flush under way, most recently used first
     int kv_reclaim_suppressed_ = 0;           // > 0 while transactional ephemeral turn suppresses evict_for_kv_growth()
     std::vector<uint64_t> pending_cow_releases_;     // BasinKV CoW snapshot IDs deferred from evict_for_kv_growth()
     std::vector<uint64_t> pending_kv_cow_releases_;  // Metal KV CoW slab IDs deferred from evict_for_kv_growth()
