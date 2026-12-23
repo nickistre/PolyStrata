@@ -1,3 +1,16 @@
+## About this branch
+
+`main-custom` is upstream `main` plus the items below. Each item lives on its own branch off `main` and is merged with `--no-ff`.
+
+1. **LRU order kept after a cache flush** (`feature/cache-flush-lru-order`, `748ff76e1`, merged in `9d445e036`). A flush writes the most recently used conversation first, which also made it the first one the disk limit removed. The order is now put back, in memory and in the file times, once the writes are done.
+   - Applies to the `--conversation-cache-disk-dir` tier. The older `--conversation-cache-dir` tier was not checked.
+   - Tested on CPU only so far, with the C++ cache tests; the new test fails without the fix.
+2. **Conversations saved when the engine ends** (`feature/cache-exit-save`, `44524fa45`, merged in `603ee66ab`). With a disk directory set, a stop, an idle unload, a model switch or a dead server now saves the live conversation and idle batch slots too, not only the parked ones. `--conversation-cache-exit-save-ms N` limits the time (default 15000, at most 30000, 0 = off).
+   - Same behaviour as the exit flush in llama.cpp-custom and citron, built on PolyStrata's own `FLUSH_CACHE`.
+   - Not saved: a `--batch` request still being written, and a live conversation with pictures.
+   - Give whatever stops the server at least 45 s; Docker's default is 10 s.
+   - Tested on CPU only so far, with the C++ cache tests and the server tests.
+
 <h1 align="center">PolyStrata</h1>
 
 **English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Português](README.pt-BR.md) · [Türkçe](README.tr.md) · [한국어](README.ko.md) · [Magyar](README.hu.md)
