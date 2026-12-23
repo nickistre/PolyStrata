@@ -1683,7 +1683,19 @@ CONV_DISK_ENV_MAP = (
     ("conversation_cache_disk_queue_mib", "STRATA_POLY_CONV_DISK_QUEUE_MIB", "int"),
     ("conversation_cache_disk_min_tokens", "STRATA_POLY_CONV_DISK_MIN_TOKENS", "int"),
     ("conversation_cache_prefault_mib", "STRATA_POLY_CONV_PREFAULT_MIB", "int"),
+    ("conversation_cache_exit_save_ms", "STRATA_POLY_CONV_EXIT_SAVE_MS", "int"),
 )
+
+
+def exit_save_s(env: dict | None, args: list) -> float:
+    """How long the engine may take to save its conversations when it ends (seconds; 0 without a disk tier): close()
+    waits this much longer before it ends the engine itself."""
+    def flag(name: str, var: str) -> str:
+        return str(args[args.index(name) + 1]) if name in args[:-1] else str((env or {}).get(var) or "")
+    if not (flag("--conversation-cache-disk-dir", "STRATA_POLY_CONV_DISK_DIR") or flag("--conversation-cache-dir", "")):
+        return 0.0
+    ms = flag("--conversation-cache-exit-save-ms", "STRATA_POLY_CONV_EXIT_SAVE_MS")
+    return min(int(ms), 30000) / 1000.0 if ms.isdigit() else 15.0
 
 
 def configure_conv_disk_env(env: dict, cfg: dict) -> None:
@@ -2294,6 +2306,7 @@ class StrataEngine:
         self.split_engine = os.path.basename(str(exe)).startswith("strata-split")
         self.hy4_engine = hy4_kind.is_hy4_exe(exe)     # the Hy4-Flash engine (serve/hy4_kind.py): one request at a time, no logprobs, no logit bias
         self.session_save_reclaim = '--session-save-reclaim' in args
+        self.exit_save_s = exit_save_s(env if env is not None else os.environ, args)   # close() waits this much longer
         paths = {k: v for k, v in zip(args, args[1:]) if k in ("--native", "--pack", "--model")}
         self.model_path = paths.get("--native") or paths.get("--model") or paths.get("--pack", "pack/full")
         self.log_path = log
@@ -7140,7 +7153,7 @@ class StrataEngine:
                         self.proc.stdin.write("STOP\nQUIT\n")
                         self.proc.stdin.flush()
                         self.proc.stdin.close()  # Windows' detached stdin reader must see EOF before shutdown
-                        self.proc.wait(timeout=ENGINE_QUIT_WAIT_S)
+                        self.proc.wait(timeout=ENGINE_QUIT_WAIT_S + getattr(self, "exit_save_s", 0))
                     except (OSError, ValueError, subprocess.TimeoutExpired):
                         self.proc.terminate()
                         self.proc.wait(timeout=ENGINE_TERM_WAIT_S)
@@ -18954,6 +18967,8 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
                     help="max RAM in MiB held by in-flight async conversation disk writes (default 4096)")
     ap.add_argument("--conversation-cache-disk-min-tokens", type=int, default=None, metavar="N",
                     help="minimum tokens before parking a conversation to disk (default 1024)")
+    ap.add_argument("--conversation-cache-exit-save-ms", type=int, default=None, metavar="MS",
+                    help="time to save every conversation to the disk tier when the engine ends (default 15000, at most 30000; 0 = off)")
     ap.add_argument("--conversation-cache-prefault-mib", type=int, default=None, metavar="MIB",
                     help="opt-in prefaulted host buffer pool in MiB for async conversation parking (default 0 = off)")
     ap.add_argument("--script-filter", choices=SCRIPT_FILTER_MODES, default=None,
@@ -19116,6 +19131,7 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
         ("--conversation-cache-disk-queue-mib", "conversation_cache_disk_queue_mib"),
         ("--conversation-cache-disk-min-tokens", "conversation_cache_disk_min_tokens"),
         ("--conversation-cache-prefault-mib", "conversation_cache_prefault_mib"),
+        ("--conversation-cache-exit-save-ms", "conversation_cache_exit_save_ms"),
     ):
         val = getattr(a, attr_name)
         if val is not None:

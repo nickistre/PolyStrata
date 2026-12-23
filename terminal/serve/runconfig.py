@@ -34,6 +34,8 @@ EDITABLE = [
      "Max RAM in MiB held by in-flight async conversation disk writes (default 4096)"),
     ("conversation_cache_disk_min_tokens", "int>=0",
      "Minimum tokens before parking a conversation to disk (default 1024)"),
+    ("conversation_cache_exit_save_ms", "int>=0",
+     "Time in ms to save every conversation to disk when the engine ends (default 15000, at most 30000; 0: off)"),
     ("conversation_cache_prefault_mib", "int>=0",
      "Prefaulted host buffer pool in MiB for async conversation parking (0: off)"),
     ("fit_max_tokens", "bool", "Shorten a max_tokens that does not fit the context (on by default); off: answer 400 like llama.cpp"),

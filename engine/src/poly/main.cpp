@@ -6164,7 +6164,9 @@ int serve(Session& ss) {
     };
     bool cvec_cached = true;   // the cvec state the conversation in the engine was computed with
 
+    bool exit_saved = false;   // QUIT came and the conversations were saved (or could not be)
     for (;;) {
+        if (exit_saved) break;
         std::string line;
         if (!writing()) {
             if (!lines.pop_for(line, 250.0)) {
@@ -6188,7 +6190,17 @@ int serve(Session& ss) {
             flush_solo_df2_decode_window(true);
         }
         std::vector<int32_t> bin_ids = lines.take_last_ids();
-        if (line == "QUIT") break;
+        if (line == "QUIT") {
+            // Save what a restart would otherwise read again: the conversation in VRAM, the idle batch slots and the
+            // parked ones. Without a disk tier there is nowhere to save them.
+            bool disk = !ss.conv_cache_dir.empty();
+#if STRATA_POLY_HAVE_DISK_STORE
+            disk = disk || ss.kept.disk_enabled();
+#endif
+            if (!disk || ss.kept.exit_save_ms() <= 0) break;
+            exit_saved = true;
+            line = "FLUSH_CACHE timeout_ms=" + std::to_string(ss.kept.exit_save_ms());
+        }
         if (line.empty()) continue;
         // GSTOP <id1>,<id2>,... : configure stop token IDs for the grammar compiler.
         if (line == "GSTOP" || line.rfind("GSTOP ", 0) == 0) {
@@ -6778,7 +6790,10 @@ int serve(Session& ss) {
                 ss.kept.rank_flushed();
             }
 #endif
-            if (evict_ram) {
+            if (exit_saved) {   // no answer on stdout: the server may be gone
+                std::fprintf(stderr, "strata-poly: conversation cache: saved %zu conversations at exit (%zu skipped%s) in %.1f ms\n",
+                             total_flushed, total_skipped, timed_out ? ", out of time" : "", ms_since(t0));
+            } else if (evict_ram) {
                 const auto er = ss.kept.evict_persisted_parked_ram();
                 const double freed_mib = (double) er.freed_bytes / (1024.0 * 1024.0);
                 std::printf("FLUSHED %zu %zu %d %.1f evicted=%zu freed_mib=%.1f\n", total_flushed, total_skipped,
@@ -8399,6 +8414,8 @@ void usage() {
                  "                         also STRATA_POLY_CONV_DISK_QUEUE_MIB)\n"
                  "  --conversation-cache-disk-min-tokens N minimum tokens before parking to disk (default 1024;\n"
                  "                         also STRATA_POLY_CONV_DISK_MIN_TOKENS)\n"
+                 "  --conversation-cache-exit-save-ms N time to save every conversation to the disk tier when the engine\n"
+                 "                         ends (default 15000, at most 30000; 0 = off; also STRATA_POLY_CONV_EXIT_SAVE_MS)\n"
                  "  --conversation-cache-prefault-mib N opt-in prefaulted host buffer pool in MiB for async disk parking\n"
                  "                         (default 0 = off; also STRATA_POLY_CONV_PREFAULT_MIB)\n"
                  "  --checkpoint-dtype FMT host checkpoint recurrent-state dtype: f32 (default, byte-identical),\n"
@@ -9278,6 +9295,7 @@ int main(int argc, char** argv) {
         else if (a == "--conversation-cache-disk-queue-mib") cache.o.disk_queue_mib = std::atoll(val());
         else if (a == "--conversation-cache-disk-min-tokens") cache.o.disk_min_tokens = std::atoll(val());
         else if (a == "--conversation-cache-prefault-mib") cache.o.prefault_mib = std::atoll(val());
+        else if (a == "--conversation-cache-exit-save-ms") cache.o.exit_save_ms = std::atoll(val());
         else if (a == "--checkpoint-dtype") {
             const char* raw = val();
             CheckpointDtype dt = CheckpointDtype::kF32;
@@ -9437,7 +9455,8 @@ int main(int argc, char** argv) {
         cache.o.park_slots < 0 || cache.o.park_slots > 1024 || cache.o.park_min < 0 || cache.min_free_mib < 0 ||
         cache.min_free_mib > most || cache.o.disk_mib < 0 || cache.o.disk_mib > most ||
         cache.o.disk_queue_mib < 0 || cache.o.disk_queue_mib > most || cache.o.disk_min_tokens < 0 ||
-        cache.o.prefault_mib < 0 || cache.o.prefault_mib > most) {
+        cache.o.prefault_mib < 0 || cache.o.prefault_mib > most || cache.o.exit_save_ms < 0 ||
+        cache.o.exit_save_ms > 30000) {
         std::fprintf(stderr, "strata-poly: a cache option is negative or too large\n");
         return 2;
     }
