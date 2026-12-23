@@ -4,12 +4,13 @@
 
 1. **LRU order kept after a cache flush** (`feature/cache-flush-lru-order`, `748ff76e1`, merged in `9d445e036`). A flush writes the most recently used conversation first, which also made it the first one the disk limit removed. The order is now put back, in memory and in the file times, once the writes are done.
    - Applies to the `--conversation-cache-disk-dir` tier. The older `--conversation-cache-dir` tier was not checked.
-   - Tested on CPU only so far, with the C++ cache tests; the new test fails without the fix.
-2. **Conversations saved when the engine ends** (`feature/cache-exit-save`, `44524fa45`, merged in `603ee66ab`). With a disk directory set, a stop, an idle unload, a model switch or a dead server now saves the live conversation and idle batch slots too, not only the parked ones. `--conversation-cache-exit-save-ms N` limits the time (default 15000, at most 30000, 0 = off).
+   - Tested with the C++ cache tests; the new test fails without the fix. On an RTX 2070 (8 GB, CUDA 12.9) with Qwen4-35B-A3B GSQ-RCO IQ3_XXS: three conversations saved at exit, then a restart with room for two, removed the oldest.
+2. **Conversations saved when the engine ends** (`feature/cache-exit-save`, `44524fa45`, merged in `603ee66ab`). With a disk directory set, a stop, an idle unload or a model switch now saves the live conversation and idle batch slots too, not only the parked ones. `--conversation-cache-exit-save-ms N` limits the time (default 15000, at most 30000, 0 = off).
    - Same behaviour as the exit flush in llama.cpp-custom and citron, built on PolyStrata's own `FLUSH_CACHE`.
-   - Not saved: a `--batch` request still being written, and a live conversation with pictures.
+   - Not saved: a `--batch` request still being written, a live conversation with pictures, and anything when the server is killed (`kill -9`, out of memory) or crashes: on Linux the engine is then killed with it (`terminal/serve/lifeline.py`). `POST /v1/cache/flush` saves at any time.
    - Give whatever stops the server at least 45 s; Docker's default is 10 s.
-   - Tested on CPU only so far, with the C++ cache tests and the server tests.
+   - Tested with the C++ cache tests and the server tests, and through the real server on the same RTX 2070: a conversation of 7,673 tokens came back after a stop and after an idle unload, and was lost with the option at 0. A model switch was not run.
+   - One conversation of 24,528 tokens (912 MiB) was saved in 1.3 s and restored in 0.43 s; reading it the first time took 34 s. Greedy answers of 200 tokens were the same restored, live and read again, with and without drafting (one prompt).
 
 <h1 align="center">PolyStrata</h1>
 
