@@ -329,6 +329,18 @@ void touch_file_native(const std::string& path) {
     CloseHandle(h);
 }
 
+void set_file_time_native(const std::string& path, int64_t unix_s) {
+    std::wstring wp;
+    if (!to_wide(path, wp)) return;
+    HANDLE h = CreateFileW(wp.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    const uint64_t ticks = ((uint64_t) unix_s + 11644473600ull) * 10000000ull;
+    FILETIME ft{(DWORD) (ticks & 0xffffffffu), (DWORD) (ticks >> 32)};
+    SetFileTime(h, nullptr, nullptr, &ft);
+    CloseHandle(h);
+}
+
 bool make_dirs_native(const std::string& dir) {
     std::wstring w;
     if (!to_wide(dir, w)) return false;
@@ -446,6 +458,11 @@ bool file_size_native(const std::string& path, uint64_t& out) {
 
 void touch_file_native(const std::string& path) {
     ::utimensat(AT_FDCWD, path.c_str(), nullptr, 0);
+}
+
+void set_file_time_native(const std::string& path, int64_t unix_s) {
+    const struct timespec t[2] = {{(time_t) unix_s, 0}, {(time_t) unix_s, 0}};
+    ::utimensat(AT_FDCWD, path.c_str(), t, 0);
 }
 
 bool make_dirs_native(const std::string& dir) {
@@ -1499,6 +1516,19 @@ DiskConversationStore::Entry* DiskConversationStore::find_entry_locked(const Dis
 void DiskConversationStore::touch(const DiskMatch& m) {
     std::lock_guard<std::mutex> lk(mu_);
     if (Entry* e = find_entry_locked(m)) e->used = ++clock_;
+}
+
+void DiskConversationStore::rank_recent(const std::vector<uint64_t>& newest_first) {
+    std::lock_guard<std::mutex> lk(mu_);
+    // File times are compared in whole seconds, so each rank is a second older than the one before it.
+    const int64_t now = unix_time_now();
+    for (size_t i = newest_first.size(); i-- > 0;) {
+        for (const auto& e : entries_) {
+            if (!e->mine || e->key != newest_first[i]) continue;
+            e->used = ++clock_;
+            if (!e->job) set_file_time_native(opts_.dir + "/" + e->name, now - (int64_t) i);
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ streaming load

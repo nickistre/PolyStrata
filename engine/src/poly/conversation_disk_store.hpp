@@ -276,6 +276,10 @@ public:
     /// Mark entry MRU so LRU eviction spares it.
     void touch(const DiskMatch& m);
 
+    /// Rank these conversations (keys, most recently used first) above every other entry, in memory and in the
+    /// files' times, which are the LRU order after a restart. Call it once their writes are done.
+    void rank_recent(const std::vector<uint64_t>& newest_first);
+
     /// Streamed restore of `m`: reads & verifies metadata/states and streams KV blocks & tail spans into `row_sink`.
     /// Works identically whether `m` is already on disk or still in the async write queue!
     bool load_streamed(const DiskMatch& m, DiskRestoreResult& out, const DiskRowSink& row_sink, std::string& error);
